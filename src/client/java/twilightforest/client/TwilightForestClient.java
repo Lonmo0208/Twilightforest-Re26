@@ -197,17 +197,22 @@ public class TwilightForestClient implements ClientModInitializer {
 		});
 
 		// Register aurora rendering for glacier biomes.
-		// BEFORE_TRANSLUCENT_TERRAIN fires after the opaque terrain pass (which writes the
-		// depth buffer), so the aurora can be depth-tested against solid geometry and
-		// correctly appear behind buildings / terrain. Equivalent to NeoForge AFTER_WEATHER.
 		ClientGameEvents clientGameEvents = new ClientGameEvents();
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			clientGameEvents.clientTick();
 		});
-		// 26.3: BEFORE_TRANSLUCENT_TERRAIN now fires while the translucent RenderPearl pass is
-		// still open, so creating a new render pass there crashes with "Close the existing
-		// render pass before creating a new one!". END_MAIN fires after the main pass is
-		// closed (before clouds/weather), so the aurora can open its own depth-tested pass.
+		// Rotate the aurora uniform ring buffer once per level frame. BEFORE_RENDER_PASS fires
+		// just before the main render pass is created, so no pass is open and the fence the
+		// ring buffer needs can be created legally.
+		LevelRenderEvents.BEFORE_RENDER_PASS.register(context -> {
+			if (TFShaders.AURORA != null) {
+				TFShaders.AURORA.endFrame();
+			}
+		});
+		// 26.4 renders the level through a frame graph and END_MAIN fires while the main
+		// render pass is still open. Fabric hands us that pass via the event context, so the
+		// aurora draws into it (depth-tested against the finished terrain) instead of
+		// creating a second pass, which is illegal while another pass is open.
 		LevelRenderEvents.END_MAIN.register(clientGameEvents::renderAurora);
 
 		// Manually initialize TravellersClientEvents (handles all Traveller's Gear keybinds:

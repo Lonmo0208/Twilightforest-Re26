@@ -19,7 +19,6 @@ import com.mojang.renderpearl.api.pipeline.ShaderType;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.*;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderPassRenderContext;
 import net.minecraft.client.Minecraft;
@@ -41,9 +40,6 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.Map;
-import java.util.Optional;
-import java.util.OptionalDouble;
-import java.util.OptionalInt;
 import java.util.concurrent.CompletableFuture;
 
 public class TFShaders {
@@ -255,32 +251,26 @@ public class TFShaders {
 			ensureInitialized();
 			if (pipeline == null || !initialized) return;
 
-			// 26.4 stable runs END_MAIN inside the open main render pass; creating our own
-			// pass there trips "Close the existing render pass before performing additional
-			// commands" (pre-3/rc-1 allowed it). Keep the aurora fail-safe: skip rendering and
-			// warn once instead of crashing the client until the aurora is ported to a proper
-			// frame-graph pass.
-			if (auroraPassWarningShown.compareAndSet(false, true)) {
-				LOGGER.warn("TF Aurora shader skipped: 26.4+ render pass lifecycle requires a frame-graph pass; see TFShaders");
-			}
 			try {
 				renderAuroraInner(context, seed, x, y, z, intensity);
 			} catch (Throwable t) {
-				// Swallow render-pass conflicts so the game stays stable; the warn-once above covers logging.
+				// Never let a shader problem take the whole client down; report once per session.
+				if (auroraPassWarningShown.compareAndSet(false, true)) {
+					LOGGER.error("TF Aurora shader failed; skipping the aurora sky layer", t);
+				}
 			}
 		}
 
 		private void renderAuroraInner(LevelRenderPassRenderContext context, int seed, float x, float y, float z, float intensity) {
-			// The mapped storage is a per-frame ring buffer: reset its write offset once per
-			// frame before writing the new AuroraSettings block.
-			this.auroraUniforms.endFrame();
-
 			ensureCompiled();
 			if (compiledPipeline == null || compiledPipeline.isClosed()) return;
 
-			Minecraft mc = Minecraft.getInstance();
-			GpuTextureView colorTexture = mc.gameRenderer.mainRenderTarget().getColorTextureView();
-			GpuTextureView depthTexture = mc.gameRenderer.mainRenderTarget().getDepthTextureView();
+			// 26.4 renders the level through a frame graph. END_MAIN fires while the main
+			// render pass is still open, and Fabric exposes that pass through the context,
+			// so draw into it instead of opening a second pass (which would throw
+			// "Close the existing render pass before performing additional commands").
+			RenderPass renderPass = context.renderPass();
+			if (renderPass == null) return;
 
 			AuroraSettings settings = new AuroraSettings(seed, x, y, z);
 			GpuBufferSlice auroraSlice = auroraUniforms.writeData(settings);
@@ -297,24 +287,20 @@ public class TFShaders {
 			GpuBufferSlice dynamicTransforms = RenderSystem.getDynamicUniforms()
 				.writeTransform(modelView, new org.joml.Vector4f(1.0F, 1.0F, 1.0F, 1.0F), new org.joml.Vector3f(), new org.joml.Matrix4f());
 
-			try (RenderPass renderPass = RenderSystem.getDevice()
-				.createCommandEncoder()
-				.createRenderPass(() -> "TF Aurora", RenderPassLayouts.COLOR_DEPTH, colorTexture, Optional.empty(), depthTexture, OptionalDouble.empty())) {
-				renderPass.setPipeline(compiledPipeline);
-				RenderSystem.bindDefaultUniforms(renderPass);
-				renderPass.setUniform("AuroraSettings", auroraSlice);
-				renderPass.setUniform("DynamicTransforms", dynamicTransforms);
+			renderPass.setPipeline(compiledPipeline);
+			RenderSystem.bindDefaultUniforms(renderPass);
+			renderPass.setUniform("AuroraSettings", auroraSlice);
+			renderPass.setUniform("DynamicTransforms", dynamicTransforms);
 
-				updateSkyQuad(context, intensity);
+			updateSkyQuad(context, intensity);
 
-				renderPass.setVertexBuffer(0, vertexBuffer.slice());
-				if (indexCount > 0) {
-					GpuBuffer indices = sequentialBuffer.getBuffer(indexCount);
-					renderPass.setIndexBuffer(indices, sequentialBuffer.type());
-					renderPass.drawIndexed(indexCount, 1, 0, 0, 0);
-				} else {
-					renderPass.draw(vertexCount, 1, 0, 0);
-				}
+			renderPass.setVertexBuffer(0, vertexBuffer.slice());
+			if (indexCount > 0) {
+				GpuBuffer indices = sequentialBuffer.getBuffer(indexCount);
+				renderPass.setIndexBuffer(indices, sequentialBuffer.type());
+				renderPass.drawIndexed(indexCount, 1, 0, 0, 0);
+			} else {
+				renderPass.draw(vertexCount, 1, 0, 0);
 			}
 		}
 
@@ -343,6 +329,13 @@ public class TFShaders {
 			}
 		}
 
+		/**
+		 * Rotates the per-frame uniform ring buffer. Must be called while no render pass is
+		 * open: {@code MappableRingBuffer.rotate()} creates a fence, and fences are rejected
+		 * inside a pass ("Close the existing render pass before performing additional commands").
+		 * {@code LevelRenderEvents.BEFORE_RENDER_PASS} fires right before the main pass is
+		 * created, which is the safe point on 26.4.
+		 */
 		public void endFrame() {
 			if (auroraUniforms != null) {
 				auroraUniforms.endFrame();
