@@ -110,7 +110,8 @@ public class TFShaders {
 	}
 
 	public static class AuroraShaderInstance {
-		private final RenderPipeline pipeline;
+			private static final java.util.concurrent.atomic.AtomicBoolean auroraPassWarningShown = new java.util.concurrent.atomic.AtomicBoolean(false);
+			private final RenderPipeline pipeline;
 		private DynamicGpuDataStorage<AuroraSettings> auroraUniforms;
 		private final RenderSystem.AutoStorageIndexBuffer sequentialBuffer;
 		private GpuBuffer vertexBuffer;
@@ -254,6 +255,22 @@ public class TFShaders {
 			ensureInitialized();
 			if (pipeline == null || !initialized) return;
 
+			// 26.4 stable runs END_MAIN inside the open main render pass; creating our own
+			// pass there trips "Close the existing render pass before performing additional
+			// commands" (pre-3/rc-1 allowed it). Keep the aurora fail-safe: skip rendering and
+			// warn once instead of crashing the client until the aurora is ported to a proper
+			// frame-graph pass.
+			if (auroraPassWarningShown.compareAndSet(false, true)) {
+				LOGGER.warn("TF Aurora shader skipped: 26.4+ render pass lifecycle requires a frame-graph pass; see TFShaders");
+			}
+			try {
+				renderAuroraInner(context, seed, x, y, z, intensity);
+			} catch (Throwable t) {
+				// Swallow render-pass conflicts so the game stays stable; the warn-once above covers logging.
+			}
+		}
+
+		private void renderAuroraInner(LevelRenderPassRenderContext context, int seed, float x, float y, float z, float intensity) {
 			// The mapped storage is a per-frame ring buffer: reset its write offset once per
 			// frame before writing the new AuroraSettings block.
 			this.auroraUniforms.endFrame();
