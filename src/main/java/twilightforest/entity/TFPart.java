@@ -187,7 +187,8 @@ public abstract class TFPart<T extends Entity> extends Entity {
 	}
 
 	public static void assignPartIDs(Entity parent) {
-		Entity[] parts = ((TFEntityExtensions) parent).twilightforest$getParts();
+		if (!(parent instanceof TFEntityExtensions multipart)) return;
+		Entity[] parts = multipart.twilightforest$getParts();
 		for (int i = 0, partsLength = Objects.requireNonNull(parts).length; i < partsLength; i++) {
 			Entity part = parts[i];
 			part.setId(parent.getId() + i);

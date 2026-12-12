@@ -33,9 +33,10 @@ public class MultipartEntityIteratorWrapper implements Iterator<Entity> {
 				parts = null;
 			return next;
 		}
-		Entity next = delegate.next();
-		if (((TFEntityExtensions) next).twilightforest$isMultipartEntity()) {
-			Entity[] arr = ((TFEntityExtensions) next).twilightforest$getParts();
+			Entity next = delegate.next();
+			// Entities without our extension (e.g. the local client player) must not be cast.
+			if (next instanceof TFEntityExtensions multipart && multipart.twilightforest$isMultipartEntity()) {
+				Entity[] arr = multipart.twilightforest$getParts();
 			// getParts is nullable, the annotation is used incorrectly
 			//noinspection ConstantValue
 			if (arr != null) {

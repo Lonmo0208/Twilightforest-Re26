@@ -581,7 +581,8 @@ public class EntityEvents {
 	}
 
 	private void stopEndermenFromGrabbingBlocksInTF(FabricEvents.EntityJoinLevelEvent event) {
-		if (event.getEntity() instanceof Enderman enderMan) {
+		if (event.getEntity() instanceof Enderman enderMan
+			&& event.getEntity() instanceof TFEntityExtensions) {
 			var goalSelector = ((TFEntityExtensions) enderMan).twilightforest$getGoalSelector();
 			goalSelector.getAvailableGoals().stream()
 				.filter(g -> g.getGoal().getClass().getName().contains("EndermanTakeBlockGoal"))
