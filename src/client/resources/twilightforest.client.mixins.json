@@ -2,11 +2,7 @@
 	"required": true,
 	"package": "twilightforest.mixin",
 	"compatibilityLevel": "JAVA_25",
-	"client": [
-      "client.modelloading.BlockStateModelUnbakedMixin",
-      "client.modelloading.CuboidModelAccessor",
-      "client.modelloading.CuboidModelMixin",
-      "client.fcap.CustomValueSetMixin",
+	"client": [      "client.fcap.CustomValueSetMixin",
       "client.fcap.CycleButtonBuilderMixin",
       "client.BossHealthOverlayMixin",
       "client.CameraMixin",
